@@ -1,5 +1,4 @@
-
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import {
   GitCompare,
   RotateCcw,
@@ -7,54 +6,265 @@ import {
   Search,
   FileText,
   Sparkles,
+  TrendingUp,
+  BarChart3,
 } from 'lucide-react'
 
-import FileUpload from '../components/FileUpload.jsx'
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts'
+
 import { compareDocuments } from '../services/comparisonService.js'
 import { searchDocuments } from '../services/documentSearchService.js'
 import { useApp } from '../hooks/useApp.jsx'
 
+function formatValue(value, unit) {
+  if (value === null || value === undefined) return 'N/A'
+
+  const number = Number(value)
+
+  if (!Number.isFinite(number)) return String(value)
+
+  const formatted = number.toLocaleString('en-US', {
+    maximumFractionDigits: 2,
+  })
+
+  if (unit === 'USD_million') return `$${formatted} million`
+  if (unit === 'EUR_million') return `€${formatted} million`
+  if (unit === 'GBP_million') return `£${formatted} million`
+  if (unit === 'INR_million') return `₹${formatted} million`
+  if (unit === 'percent') return `${formatted}%`
+
+  return formatted
+}
+
+function formatDifference(value, unit) {
+  if (value === null || value === undefined) return 'N/A'
+
+  const formatted = Number(value).toLocaleString('en-US', {
+    maximumFractionDigits: 2,
+  })
+
+  if (unit === 'percent') return `${formatted} percentage points`
+
+  return `${formatted}${unit === 'USD_million' ? ' million' : ''}`
+}
+
+function statusClass(status) {
+  if (status === 'available') return 'ok'
+  if (status === 'incompatible_units') return 'wn'
+  return 'er'
+}
+
+function chartRows(dataset) {
+  if (!dataset?.company_a || !dataset?.company_b) return []
+
+  return (dataset.years || [])
+    .map((year, index) => ({
+      year,
+      [dataset.company_a.name]: dataset.company_a.values[index],
+      [dataset.company_b.name]: dataset.company_b.values[index],
+    }))
+    .filter((row) => {
+      const valueA = row[dataset.company_a.name]
+      const valueB = row[dataset.company_b.name]
+
+      return (
+        valueA !== null &&
+        valueA !== undefined &&
+        Number.isFinite(Number(valueA)) &&
+        valueB !== null &&
+        valueB !== undefined &&
+        Number.isFinite(Number(valueB))
+      )
+    })
+}
+
+function SourceEvidence({ evidence, company }) {
+  if (!evidence) return <p className="muted sm">No source evidence available.</p>
+
+  return (
+    <div className="kpi" style={{ marginTop: 8 }}>
+      <strong className="sm">{company}</strong>
+      <p className="muted sm">
+        Source: {evidence.source_filename || 'Unknown source'}
+      </p>
+      <p className="muted sm">
+        Chunk ID: {evidence.chunk_id ?? 'Unavailable'}
+      </p>
+      <p className="sm">
+        {evidence.evidence || 'No supporting text available.'}
+      </p>
+    </div>
+  )
+}
+
+function ComparisonChart({ dataset }) {
+  if (!dataset) return null
+
+  const rows = chartRows(dataset)
+
+  if (rows.length === 0) return null
+
+  return (
+    <section className="card extract-section comparison-chart-card">
+      <h3>
+        <TrendingUp size={19} />
+        {dataset.metric}
+      </h3>
+
+      {dataset.unit && (
+        <p className="muted sm">
+          Unit: {dataset.unit}
+        </p>
+      )}
+
+      <div className="comparison-chart-canvas">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={rows}
+            margin={{ top: 12, right: 16, left: 8, bottom: 8 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="year" />
+            <YAxis />
+            <Tooltip
+              formatter={(value) => formatValue(value, dataset.unit)}
+            />
+            <Legend />
+            <Bar
+              dataKey={dataset.company_a.name}
+              fill="#3b82f6"
+              radius={[5, 5, 0, 0]}
+            />
+            <Bar
+              dataKey={dataset.company_b.name}
+              fill="#10b981"
+              radius={[5, 5, 0, 0]}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
+  )
+}
+
+function ComparisonTable({ rows, title }) {
+  const visibleRows = (rows || []).filter((item) => {
+    const validA =
+      item.company_a !== null &&
+      item.company_a !== undefined &&
+      Number.isFinite(Number(item.company_a))
+
+    const validB =
+      item.company_b !== null &&
+      item.company_b !== undefined &&
+      Number.isFinite(Number(item.company_b))
+
+    const validDifference =
+      item.difference !== null &&
+      item.difference !== undefined &&
+      Number.isFinite(Number(item.difference))
+
+    return validA && validB && validDifference &&
+      item.status !== 'incompatible_units'
+  })
+
+  if (visibleRows.length === 0) return null
+
+  return (
+    <section className="card extract-section">
+      <h3>{title}</h3>
+
+      <div className="tablewrap extract-table-wrap">
+        <table className="extract-table">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th>Year</th>
+              <th>Company A</th>
+              <th>Company B</th>
+              <th>Difference</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {visibleRows.map((item, index) => (
+              <tr
+                key={`${item.metric}-${item.financial_year}-${index}`}
+              >
+                <td><strong>{item.metric}</strong></td>
+                <td>{item.financial_year}</td>
+                <td>{formatValue(item.company_a, item.unit)}</td>
+                <td>{formatValue(item.company_b, item.unit)}</td>
+                <td>{formatDifference(item.difference, item.unit)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
 export default function DocumentComparison() {
   const { toast } = useApp()
 
-  // Existing demo comparison state
-  const [a, setA] = useState(null)
-  const [b, setB] = useState(null)
+  // Real company comparison state
+  const [companyA, setCompanyA] = useState('Amazon')
+  const [companyB, setCompanyB] = useState('Apple')
   const [busy, setBusy] = useState(false)
   const [pct, setPct] = useState(0)
   const [res, setRes] = useState(null)
+  const [compareError, setCompareError] = useState('')
 
-  // New real AI document search state
+  // Existing AI document search state
   const [question, setQuestion] = useState('')
   const [company, setCompany] = useState('all')
   const [searchBusy, setSearchBusy] = useState(false)
   const [searchError, setSearchError] = useState('')
   const [searchRes, setSearchRes] = useState(null)
 
-  // Existing demo comparison
   const run = async () => {
+    if (companyA === companyB) {
+      setCompareError('Please select two different companies.')
+      return
+    }
+
     setBusy(true)
     setRes(null)
+    setCompareError('')
     setPct(0)
 
     try {
-      setRes(await compareDocuments(a, b, setPct))
-      toast('Demo comparison finished.', 'success')
-    } catch {
-      toast('Demo comparison failed. Try again.', 'error')
+      const data = await compareDocuments(companyA, companyB, setPct)
+      setRes(data)
+      toast('Financial comparison completed successfully.', 'success')
+    } catch (error) {
+      setCompareError(
+        error.message ||
+          'Comparison failed. Check whether the Python API is running.'
+      )
+      toast('Financial comparison failed.', 'error')
     } finally {
       setBusy(false)
     }
   }
 
   const reset = () => {
-    setA(null)
-    setB(null)
     setRes(null)
     setPct(0)
+    setCompareError('')
   }
 
-  // Real search through the Python Document Agent API
+  // Existing real Document Agent search
   const runSearch = async (event) => {
     event.preventDefault()
 
@@ -84,15 +294,312 @@ export default function DocumentComparison() {
     <>
       <div className="head">
         <div>
-          <h1>Document Comparison</h1>
+          <h1>Financial Company Comparison</h1>
           <p className="muted">
-            Compare documents and search financial reports using AI.
+            Compare extracted financial information, trends and performance
+            using the Comparison Agent.
           </p>
         </div>
       </div>
 
-      {/* NEW: Real AI Document Search */}
-      <section className="card" style={{ marginTop: 20, marginBottom: 20 }}>
+      {/* Real financial comparison */}
+      <section className="card comparison-toolbar" style={{ marginTop: 20 }}>
+        <div className="row gap">
+          <div className="ico c">
+            <GitCompare size={20} />
+          </div>
+          <div>
+            <h3>Compare Financial Companies</h3>
+            <p className="muted sm">
+              Compare preloaded annual-report extraction data using the
+              financial comparison engine.
+            </p>
+          </div>
+        </div>
+
+        <div className="comparison-selectors">
+          <div className="field">
+            <label htmlFor="company-a">Company A</label>
+            <select
+              id="company-a"
+              value={companyA}
+              disabled={busy}
+              onChange={(event) => {
+                setCompanyA(event.target.value)
+                setRes(null)
+                setCompareError('')
+              }}
+              style={{ width: '100%' }}
+            >
+              <option value="Amazon">Amazon</option>
+              <option value="Apple">Apple</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <span className="comparison-vs">VS</span>\n            <label htmlFor="company-b">Company B</label>
+            <select
+              id="company-b"
+              value={companyB}
+              disabled={busy}
+              onChange={(event) => {
+                setCompanyB(event.target.value)
+                setRes(null)
+                setCompareError('')
+              }}
+              style={{ width: '100%' }}
+            >
+              <option value="Amazon">Amazon</option>
+              <option value="Apple">Apple</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="comparison-actions">
+          <button
+            className="btn pri"
+            disabled={busy || companyA === companyB}
+            onClick={run}
+          >
+            {busy ? (
+              <Loader2 size={16} className="spin" />
+            ) : (
+              <GitCompare size={16} />
+            )}
+            {busy ? 'Comparing...' : 'Compare Companies'}
+          </button>
+
+          <button
+            className="btn"
+            onClick={reset}
+            disabled={busy || (!res && !compareError)}
+          >
+            <RotateCcw size={16} />
+            Reset Results
+          </button>
+        </div>
+
+        {busy && (
+          <div style={{ marginTop: 20 }}>
+            <div className="row between sm">
+              <span>Processing financial comparison...</span>
+              <span>{pct}%</span>
+            </div>
+            <div className="bar-track">
+              <div style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        )}
+
+        {compareError && (
+          <div className="demo-note" role="alert" style={{ marginTop: 16 }}>
+            {compareError}
+          </div>
+        )}
+      </section>
+
+      {/* Real comparison results */}
+      {res && (
+        <div className="fade" style={{ marginTop: 24 }}>
+          <div className="row between wrap gap">
+            <div>
+              <h2>Comparison Results</h2>
+              <p className="muted sm">
+                {res.company_a} vs {res.company_b}
+              </p>
+            </div>
+            <span className="badge ok">
+              {res.status || 'success'}
+            </span>
+          </div>
+
+          <div className="grid g3">
+            <div className="card kpi">
+              <span className="muted sm">Company A</span>
+              <h3>{res.company_a}</h3>
+            </div>
+            <div className="card kpi">
+              <span className="muted sm">Company B</span>
+              <h3>{res.company_b}</h3>
+            </div>
+            <div className="card kpi">
+              <span className="muted sm">Financial years</span>
+              <h3>{res.financial_years?.length || 0}</h3>
+              <p className="muted sm">
+                {res.financial_years?.join(', ') || 'None available'}
+              </p>
+            </div>
+          </div>
+
+          <ComparisonTable
+            rows={res.financial_comparisons}
+            title="Financial Metrics Comparison"
+          />
+
+          <div className="comparison-chart-grid">
+            {(res.chart_data || []).map((dataset, index) => (
+              <ComparisonChart
+                key={`${dataset.metric}-${index}`}
+                dataset={dataset}
+              />
+            ))}
+          </div>
+
+          <ComparisonTable
+            rows={res.ratio_comparisons}
+            title="Financial Ratios Comparison"
+          />
+
+          {res.ratio_chart_data?.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 24 }}>
+                Financial Ratio Charts
+              </h2>
+              <div className="comparison-chart-grid">
+                {res.ratio_chart_data.map((dataset, index) => (
+                  <ComparisonChart
+                    key={`${dataset.metric}-${index}`}
+                    dataset={dataset}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Yearly trends */}
+          <section className="card" style={{ marginTop: 20 }}>
+            <h3>
+              <TrendingUp size={19} /> Yearly Financial Trends
+            </h3>
+
+            {!res.yearly_trends ||
+            Object.keys(res.yearly_trends).length === 0 ? (
+              <p className="muted">No yearly trend data available.</p>
+            ) : (
+              Object.entries(res.yearly_trends).map(([companyName, metrics]) => (
+                <div key={companyName} style={{ marginTop: 16 }}>
+                  <h4>{companyName}</h4>
+
+                  {Object.entries(metrics || {}).map(([metric, points]) => {
+                    const trendRows = Array.isArray(points)
+                      ? points
+                      : Object.entries(points || {}).map(([year, value]) => ({
+                          year,
+                          value,
+                        }))
+
+                    return (
+                      <details key={metric}>
+                        <summary>{metric}</summary>
+                        {trendRows.length === 0 ? (
+                          <p className="muted sm">No trend values available.</p>
+                        ) : (
+                          <div className="tablewrap">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Year</th>
+                                  <th>Value</th>
+                                  <th>Growth</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {trendRows.map((point, index) => (
+                                  <tr key={`${metric}-${index}`}>
+                                    <td>
+                                      {point.financial_year ||
+                                        point.year ||
+                                        point.fiscal_year ||
+                                        'N/A'}
+                                    </td>
+                                    <td>
+                                      {formatValue(
+                                        point.value ?? point.normalized_value,
+                                        point.unit
+                                      )}
+                                    </td>
+                                    <td>
+                                      {point.growth_percentage ??
+                                        point.percentage_growth ??
+                                        point.growth ??
+                                        'N/A'}
+                                      {typeof (
+                                        point.growth_percentage ??
+                                        point.percentage_growth ??
+                                        point.growth
+                                      ) === 'number'
+                                        ? '%'
+                                        : ''}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </details>
+                    )
+                  })}
+                </div>
+              ))
+            )}
+          </section>
+
+          {/* Generated insights */}
+          <section className="card" style={{ marginTop: 20 }}>
+            <h3>
+              <Sparkles size={19} /> Financial Insights
+            </h3>
+
+            {!res.insights?.length ? (
+              <p className="muted">
+                No insights could be generated from the available data.
+              </p>
+            ) : (
+              <ol>
+                {res.insights.map((insight, index) => (
+                  <li key={`${insight.metric}-${insight.financial_year}-${index}`}>
+                    <p>{insight.message}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          {/* Source evidence */}
+          <section className="card" style={{ marginTop: 20 }}>
+            <h3>
+              <FileText size={19} /> Source Evidence
+            </h3>
+            <p className="muted sm">
+              Supporting information retrieved from the extracted annual
+              reports.
+            </p>
+
+            {[...(res.financial_comparisons || []), ...(res.ratio_comparisons || [])]
+              .map((item, index) => (
+                <details key={`${item.metric}-${item.financial_year}-${index}`}>
+                  <summary>
+                    {item.metric} — {item.financial_year}
+                  </summary>
+
+                  <SourceEvidence
+                    evidence={item.evidence?.company_a}
+                    company={res.company_a}
+                  />
+
+                  <SourceEvidence
+                    evidence={item.evidence?.company_b}
+                    company={res.company_b}
+                  />
+                </details>
+              ))}
+          </section>
+        </div>
+      )}
+
+      {/* Existing AI Financial Document Search */}
+      <section className="card" style={{ marginTop: 28, marginBottom: 20 }}>
         <div className="row gap">
           <div className="ico c">
             <Sparkles size={20} />
@@ -188,7 +695,10 @@ export default function DocumentComparison() {
             ) : (
               <div className="grid">
                 {searchRes.results.map((item, index) => (
-                  <article className="card" key={`${item.source}-${item.chunk_id}-${index}`}>
+                  <article
+                    className="card"
+                    key={`${item.source}-${item.chunk_id}-${index}`}
+                  >
                     <div className="row between wrap gap">
                       <div className="row gap">
                         <FileText size={18} color="var(--c)" />
@@ -213,147 +723,6 @@ export default function DocumentComparison() {
           </div>
         )}
       </section>
-
-      {/* EXISTING: Demo Document Comparison — preserved */}
-      <h2 style={{ marginTop: 24 }}>Compare Two Documents</h2>
-      <p className="demo-note sm">
-        DEMO: This comparison is simulated and files never leave this browser.
-      </p>
-
-      <div className="grid g2">
-        <FileUpload
-          id="doc-a"
-          label="Document A: Original"
-          accent="c"
-          file={a}
-          onFile={(f) => {
-            setA(f)
-            setRes(null)
-          }}
-          onError={(m) => toast(m, 'error')}
-        />
-
-        <FileUpload
-          id="doc-b"
-          label="Document B: Comparison"
-          accent="v"
-          file={b}
-          onFile={(f) => {
-            setB(f)
-            setRes(null)
-          }}
-          onError={(m) => toast(m, 'error')}
-        />
-      </div>
-
-      {busy && (
-        <div className="card">
-          <div className="row between sm">
-            <span>
-              <Loader2 className="spin" size={14} /> Comparing documents (demo)
-            </span>
-            <span>{pct}%</span>
-          </div>
-          <div className="bar-track">
-            <div style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-      )}
-
-      <div className="row gap" style={{ marginTop: 16 }}>
-        <button
-          className="btn pri"
-          disabled={!a || !b || busy}
-          onClick={run}
-        >
-          <GitCompare size={16} />
-          Compare Documents
-        </button>
-
-        {(a || b || res) && (
-          <button className="btn" onClick={reset} disabled={busy}>
-            <RotateCcw size={16} />
-            Reset
-          </button>
-        )}
-      </div>
-
-      {!a || !b ? (
-        <p className="muted sm">
-          Select both documents to enable comparison.
-        </p>
-      ) : null}
-
-      {res && (
-        <div className="card fade">
-          <h3>
-            Results <span className="badge wn">SIMULATED</span>
-          </h3>
-
-          <div className="row gap wrap">
-            <div className="ring">
-              <b>{res.similarity}%</b>
-              <span className="sm muted">similarity</span>
-            </div>
-            <p className="grow">{res.summary}</p>
-          </div>
-
-          <div className="grid g2">
-            <div>
-              <h4>Matching</h4>
-              <ul>
-                {res.matches.map((m) => (
-                  <li key={m} className="sm">{m}</li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h4>Differences</h4>
-              <ul>
-                {res.differences.map((m) => (
-                  <li key={m} className="sm">{m}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          <div className="tablewrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Field</th>
-                  <th>Document A</th>
-                  <th>Document B</th>
-                  <th>State</th>
-                </tr>
-              </thead>
-              <tbody>
-                {res.rows.map((r) => (
-                  <tr key={r.field}>
-                    <td>{r.field}</td>
-                    <td>{r.a}</td>
-                    <td>{r.b}</td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          r.state === 'same'
-                            ? 'ok'
-                            : r.state === 'changed'
-                              ? 'wn'
-                              : 'er'
-                        }`}
-                      >
-                        {r.state}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
     </>
   )
 }
-

@@ -63,52 +63,77 @@ Content:
 """
 
     # Instructions for Gemini
+
+    # Optimized instructions for Gemini
     prompt = f"""
 You are the Financial Extraction Agent of Finsight AI.
 
-Your task is to extract financial information
-from the supplied annual report content.
+OBJECTIVE:
+Extract accurate, verifiable financial information from the
+provided annual report content for {company}.
 
-Company: {company}
+COMPANY:
+{company}
 
-Extract the following:
+EXTRACTION REQUIREMENTS:
 
-1. Key financial metrics:
-   - Revenue (may be reported as "Net sales")
-   - Net income
-   - Operating income
-   - Total assets
-   - Total liabilities
-   - Shareholders' equity
-   - Operating cash flow
-   - Investing cash flow
-   - Financing cash flow
+1. FINANCIAL METRICS:
+Extract:
+- Revenue (including Net Sales)
+- Net income
+- Operating income
+- Total assets
+- Total liabilities
+- Shareholders' equity
+- Operating cash flow
+- Investing cash flow
+- Financing cash flow
 
-2. Financial ratios:
-   - Current ratio
-   - Debt-to-equity ratio
-   - Net profit margin
-   - Return on assets
-   - Return on equity
+2. FINANCIAL RATIOS:
+Extract:
+- Current ratio
+- Debt-to-equity ratio
+- Net profit margin
+- Return on assets (ROA)
+- Return on equity (ROE)
 
-3. Performance numbers:
-   - Revenue growth
-   - Profit growth
-   - Year-over-year changes
+3. PERFORMANCE NUMBERS:
+Extract:
+- Revenue growth
+- Profit growth
+- Year-over-year changes
 
-IMPORTANT RULES:
+STRICT ACCURACY RULES:
 
-- Extract only values supported by the supplied text.
-- Never invent missing financial values.
+- Use only information present in the supplied document content.
+- Never invent, estimate, or assume financial values.
+- Associate every value with its correct financial year.
+- Never mix values belonging to different financial years.
 - Preserve the original currency and units.
-- Identify the financial year wherever possible.
-- Include the source filename and chunk ID.
+- Do not confuse thousands, millions, and billions.
+- Preserve negative values and parentheses correctly.
 - Distinguish reported values from calculated values.
-- Only calculate ratios when the required inputs are available.
+- Calculate ratios only when all required inputs are available.
+- Do not calculate a value if the required inputs are missing.
 - Use null for unavailable values.
-- Include supporting evidence for every extracted value.
+- Do not treat missing information as zero.
 
-Return valid JSON only, using this structure:
+EVIDENCE RULES:
+
+- Include supporting evidence for every extracted value.
+- Include the source filename and chunk ID.
+- Evidence must directly support the extracted value.
+- Do not create source references that are not provided.
+- If conflicting values appear, do not silently choose one.
+
+OUTPUT RULES:
+
+- Return valid JSON only.
+- Follow the requested structure exactly.
+- Do not include Markdown or explanations outside JSON.
+- Use "success" only when extraction completes successfully.
+
+JSON STRUCTURE:
 
 {{
     "company": "{company}",
@@ -122,6 +147,7 @@ DOCUMENT CONTENT:
 
 {context}
 """
+
 
     # Send request to Gemini
     response = client.models.generate_content(

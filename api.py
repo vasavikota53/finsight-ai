@@ -9,6 +9,8 @@ import uuid
 import chromadb
 import numpy as np
 from extraction_agent.extractor import extract_financial_information
+from comparison_agent.metrics import load_extraction_data
+from comparison_agent.comparator import compare_companies
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -65,6 +67,8 @@ app.add_middleware(
         "http://127.0.0.1:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
+        "http://localhost:5175",
+        "http://127.0.0.1:5175",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -81,6 +85,11 @@ class SearchRequest(BaseModel):
 
 class ExtractionRequest(BaseModel):
     company: str = Field(min_length=1, max_length=100)
+
+
+class ComparisonRequest(BaseModel):
+    company_a: str = Field(min_length=1, max_length=100)
+    company_b: str = Field(min_length=1, max_length=100)
 
 
 def embed_query(question):
@@ -290,7 +299,8 @@ async def generate_financial_report(
 
         result = report_orchestrator.analyze_document(
             pdf_path=temporary_path,
-            company_name=company_name
+            company_name=company_name,
+            source_filename=file.filename
         )
 
         return FileResponse(
@@ -355,4 +365,49 @@ def extract_company_data(request: ExtractionRequest):
         raise HTTPException(
             status_code=500,
             detail=f"Financial extraction failed: {exc}"
+        ) from exc
+
+@app.post("/api/compare")
+def compare_company_data(request: ComparisonRequest):
+
+    company_a = request.company_a.strip().lower()
+    company_b = request.company_b.strip().lower()
+
+    allowed_companies = {"amazon", "apple"}
+
+    if company_a not in allowed_companies or company_b not in allowed_companies:
+        raise HTTPException(
+            status_code=400,
+            detail="Choose Amazon or Apple for both companies."
+        )
+
+    if company_a == company_b:
+        raise HTTPException(
+            status_code=400,
+            detail="Choose two different companies to compare."
+        )
+
+    try:
+        data_a = load_extraction_data(
+            BASE_DIR / "extraction_outputs" / f"{company_a}_extracted_data.json"
+        )
+        data_b = load_extraction_data(
+            BASE_DIR / "extraction_outputs" / f"{company_b}_extracted_data.json"
+        )
+
+        result = compare_companies(data_a, data_b)
+
+        return result
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Extraction data file not found: {exc}"
+        ) from exc
+
+    except Exception as exc:
+        print("Comparison error:", str(exc))
+        raise HTTPException(
+            status_code=500,
+            detail=f"Financial comparison failed: {exc}"
         ) from exc

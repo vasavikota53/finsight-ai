@@ -61,8 +61,9 @@ class PDFParser:
         full_text = "\n\n".join(full_pages)
 
         # Segment into sections if identifiable
-        sections: Dict[str, str] = {
+        sections = {
             "full_text": full_text,
+            "pages": full_pages,
             "auditor_report": "",
             "financial_statements": "",
             "notes": "",
